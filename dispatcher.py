@@ -210,14 +210,16 @@ def _marks_down(exc):
     return grpc_errors.code_of(exc) in _DOWN_CODES
 
 
-def dispatch_judge(urls, token, request, timeout=30, on_case=None):
+def dispatch_judge(urls, token, request, timeout=30, on_case=None, on_failover=None):
     """Send the JudgeRequest to one of `urls`: the healthy sandboxes first, each list in round-robin order, failing
     over to the next candidate on a retryable error (_is_retryable). A failure that says the sandbox is unwell marks it
     down and a success marks it up (sandbox_health). Raises the last error if every candidate fails, the error itself
     at once if it is not retryable, or ValueError if no URLs are configured or one is not a host:port
     (parse_address). on_case, when given, hears each case as a sandbox judges it (call_judge_server); the cases a
     sandbox reported before it failed are not taken back, the next sandbox reports its own and the verdict that comes
-    back is the only complete answer."""
+    back is the only complete answer. on_failover, when given, is called before each sandbox after the first that is
+    tried, so the submission's judging clock (submission-service's judge.judging-timeout) restarts with the new
+    attempt instead of counting the failed sandbox's time too."""
     if not urls:
         raise ValueError("no judge-server URLs configured")
     addresses = {url: parse_address(url) for url in urls}
@@ -225,6 +227,8 @@ def dispatch_judge(urls, token, request, timeout=30, on_case=None):
     ordered = sandbox_health.order(urls[start:] + urls[:start])
     last_exc = None
     for url in ordered:
+        if last_exc is not None and on_failover is not None:
+            on_failover()
         label = sandbox_health.sandbox_label(url)
         try:
             result = call_judge_server(addresses[url], token, request, timeout=timeout, on_case=on_case)

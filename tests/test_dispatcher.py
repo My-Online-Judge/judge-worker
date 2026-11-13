@@ -401,6 +401,28 @@ def test_dispatch_fails_over_on_unavailable(monkeypatch):
     assert sandbox_health.order([A, B]) == [B, A]      # the first is marked down
 
 
+def test_dispatch_calls_on_failover_once_per_further_sandbox(monkeypatch):
+    # The judging clock restarts with the second attempt, so the failed sandbox's time does not count against it.
+    dispatcher.reset_round_robin()
+    fake_stubs(monkeypatch, {ADDR_A: rpc_error(CODE.UNAVAILABLE, "refused"), ADDR_B: _results(_case(result=0))})
+    failovers = []
+
+    dispatcher.dispatch_judge([A, B], "t", REQUEST, timeout=5, on_failover=lambda: failovers.append(1))
+
+    assert failovers == [1]
+
+
+@patch("dispatcher.call_judge_server")
+def test_dispatch_does_not_call_on_failover_when_the_first_sandbox_answers(mock_call):
+    dispatcher.reset_round_robin()
+    mock_call.return_value = OK
+    failovers = []
+
+    dispatcher.dispatch_judge([A, B], "t", REQUEST, timeout=5, on_failover=lambda: failovers.append(1))
+
+    assert failovers == []
+
+
 def test_dispatch_fails_over_on_internal(monkeypatch):
     dispatcher.reset_round_robin()
     judges = fake_stubs(monkeypatch, {ADDR_A: rpc_error(CODE.INTERNAL, "judger"), ADDR_B: _results(_case(result=0))})

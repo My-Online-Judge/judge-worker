@@ -108,7 +108,7 @@ def judge_deadline_seconds(config, max_cpu_time_ms, case_count, has_spj):
 
 def process_event(event, config, on_started=None, on_case=None):
     """Judge one record and build its judged event. on_started is called once the bundle is in place, just before the
-    dispatch (a submission only). on_case(case, total), when given, is called for each case as a sandbox judges it (a
+    dispatch, and again before each failover to another sandbox (a submission only). on_case(case, total), when given, is called for each case as a sandbox judges it (a
     submission only: a run has nobody watching a ladder), with the bundle's case count, or None when the bundle's info
     could not be read."""
     key, job_id = job_identity(event) or ("submissionId", "-")
@@ -131,6 +131,7 @@ def process_event(event, config, on_started=None, on_case=None):
         report = None if inline or on_case is None else (lambda case: on_case(case, expected_count))
         judge_response = dispatch_judge(
             config.JUDGE_SERVER_URLS, config.JUDGE_SERVER_TOKEN, request, timeout=timeout, on_case=report,
+            on_failover=None if inline else on_started,
         )
         return build_judged_event(job_id, judge_response, id_key=key, expected_count=expected_count)
     finally:
