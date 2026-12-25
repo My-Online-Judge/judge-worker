@@ -38,7 +38,9 @@ Sandbox chưa có `JudgeStream` (UNIMPLEMENTED) thì worker gọi lại `Judge` 
   780 s với hai sandbox, nên 15 phút còn dư. Mỗi sandbox thêm vào JUDGE_SERVER_URL cộng tối đa 300 s: từ ba sandbox phải
   tăng giá trị này hoặc hạ JUDGE_TIMEOUT_MAX_SECONDS. Các lần chờ Kafka, MinIO hay sandbox mất kết nối đều `poll()` mỗi 1 s
   nên không tính vào đây
-- STARTED_TOPIC (default submission.started) — worker báo bắt đầu chấm trước mỗi lần dispatch; WORKER_ID (default hostname)
+- STARTED_TOPIC (default submission.started) — worker báo bắt đầu chấm trước mỗi lần dispatch và trước mỗi lần failover
+  sang sandbox khác, để đồng hồ `judge.judging-timeout` (6 phút) của submission-service tính lại từ lần thử mới; WORKER_ID
+  (default hostname)
 - PROGRESS_TOPIC (default submission.progress) — mỗi case chấm xong một record (key = submissionId): `testCase`, `result`,
   `error`, `cpuTime`, `realTime`, `memory`, `total` (số case của bundle, null nếu không đọc được), `rejudgeCount` nếu
   request có. Không có output của bài; chỉ báo, không chờ ack, lỗi Kafka chỉ ghi log. Khi failover sang sandbox khác,

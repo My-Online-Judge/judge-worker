@@ -282,13 +282,30 @@ def test_process_event_adds_the_checker_allowance_to_the_scaled_deadline(monkeyp
     assert m.call_args.kwargs["timeout"] == 110
 
 
+def test_a_submission_restarts_its_judging_clock_on_failover_and_a_run_does_not(monkeypatch, tmp_path):
+    (tmp_path / "info").write_text('{"test_case_number": 1}')
+    monkeypatch.setattr(handler, "ensure_present", lambda tcid: str(tmp_path))
+    started = lambda: None
+    event = {"submissionId": "s", "test_case_id": "p__h", "src": "x", "language_config": {}, "max_cpu_time": 1000,
+             "max_memory": 1}
+    with patch("handler.maybe_sweep"), patch("handler.dispatch_judge", return_value={"err": None, "data": []}) as m:
+        handler.process_event(event, _Cfg, on_started=started)
+    assert m.call_args.kwargs["on_failover"] is started
+
+    inline = {"runId": "r1", "src": "x", "language_config": {}, "max_cpu_time": 1000, "max_memory": 1, "output": True,
+              "test_case": [{"input": "1", "output": "1"}]}
+    with patch("handler.dispatch_judge", return_value={"err": None, "data": []}) as m:
+        handler.process_event(inline, _Cfg)
+    assert m.call_args.kwargs["on_failover"] is None
+
+
 def test_a_submission_reports_each_case_with_the_bundles_case_count(monkeypatch, tmp_path):
     (tmp_path / "info").write_text('{"test_case_number": 3}')
     monkeypatch.setattr(handler, "maybe_sweep", lambda: None)
     monkeypatch.setattr(handler, "ensure_present", lambda tcid: str(tmp_path))
     case = {"test_case": "2", "result": 0, "error": 0, "cpu_time": 1, "real_time": 1, "memory": 1}
 
-    def fake_dispatch(urls, token, request, timeout, on_case=None):
+    def fake_dispatch(urls, token, request, timeout, on_case=None, on_failover=None):
         on_case(case)
         return {"err": None, "data": [case] * 3}
 
@@ -306,7 +323,7 @@ def test_a_submission_reports_each_case_with_the_bundles_case_count(monkeypatch,
 def test_a_run_reports_no_cases(monkeypatch):
     handed = []
 
-    def fake_dispatch(urls, token, request, timeout, on_case=None):
+    def fake_dispatch(urls, token, request, timeout, on_case=None, on_failover=None):
         handed.append(on_case)
         return {"err": None, "data": [{"error": 0, "result": 0, "cpu_time": 1, "real_time": 1, "memory": 1}]}
 
@@ -322,7 +339,7 @@ def test_a_run_reports_no_cases(monkeypatch):
 def test_without_a_listener_no_case_is_reported(monkeypatch):
     handed = []
 
-    def fake_dispatch(urls, token, request, timeout, on_case=None):
+    def fake_dispatch(urls, token, request, timeout, on_case=None, on_failover=None):
         handed.append(on_case)
         return {"err": None, "data": []}
 
