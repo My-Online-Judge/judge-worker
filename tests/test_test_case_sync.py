@@ -104,20 +104,21 @@ def _install(tmp_path, umask, files=None):
 @pytest.mark.parametrize("umask", [0o000, 0o022, 0o077], ids=lambda u: f"umask{u:03o}")
 def test_installed_bundle_is_readable_by_the_spj_user(tmp_path, monkeypatch, umask):
     # A checker bundle ("spj": true in info). The Go judge-server runs the checker as spj (uid 12003) with the slot's
-    # group, and the checker opens argv[1] = /test_case/<id>/<n>.in itself; a submission runs as a per-slot user (uids
-    # 12100-12107), which is not in group 12003. So the directory and the inputs go to group 12003 (the worker joins
-    # it: compose group_add), while the expected outputs and info stay the owner's only (root reads them in the
-    # sandbox, through DAC_OVERRIDE). The modes do not depend on the umask. A test run is not in
+    # group, and the checker opens argv[1] = /test_case/<id>/<n>.in and argv[3] = <n>.out itself; a submission runs as a
+    # per-slot user (uids 12100-12107), which is not in group 12003. So the directory, the inputs and the expected
+    # outputs go to group 12003 (the worker joins it: compose group_add), while info stays the owner's only (root reads
+    # it in the sandbox, through DAC_OVERRIDE). The modes do not depend on the umask. A test run is not in
     # group 12003, so os.chown is recorded here, not made.
     chowns = []
     monkeypatch.setattr(os, "chown", lambda path, uid, gid: chowns.append((_changed(path), uid, gid)))
 
     dest = _install(tmp_path, umask, _CHECKER_FILES)
 
-    assert sorted(chowns) == [("1.in", -1, 12003), ("2.in", -1, 12003), ("<dir>", -1, 12003)]
+    assert sorted(chowns) == [("1.in", -1, 12003), ("1.out", -1, 12003), ("2.in", -1, 12003), ("2.out", -1, 12003),
+                              ("<dir>", -1, 12003)]
     assert _mode(dest) == 0o750
     assert {name: _mode(os.path.join(dest, name)) for name in os.listdir(dest)} == {
-        "1.in": 0o640, "2.in": 0o640, "1.out": 0o600, "2.out": 0o600, "info": 0o600}
+        "1.in": 0o640, "2.in": 0o640, "1.out": 0o640, "2.out": 0o640, "info": 0o600}
 
 
 @pytest.mark.parametrize("info", ['{"test_case_number": 1}', '{"test_case_number": 1, "spj": false}'],

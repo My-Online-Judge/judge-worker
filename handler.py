@@ -33,7 +33,8 @@ def job_identity(event):
     return None
 
 
-def build_judged_event(submission_id, judge_response, id_key="submissionId", expected_count=None):
+def build_judged_event(submission_id, judge_response, id_key="submissionId", expected_count=None, cases=None):
+    """cases is the `test_cases` of the bundle's info: where a scored problem keeps its points and subtasks."""
     err = judge_response.get("err")
     data = judge_response.get("data")
 
@@ -55,15 +56,22 @@ def build_judged_event(submission_id, judge_response, id_key="submissionId", exp
             return _event(submission_id, verdict.SYSTEM_ERROR, None, 0, 0, 0, incomplete, [], id_key)
         status = verdict.resolve_verdict(data, expected_count)
         max_cpu, max_real, max_mem, first_fail = verdict.compute_stats(data)
+        scored = None if status == verdict.SYSTEM_ERROR else verdict.score(data, cases or {})
+        if scored:
+            if status != verdict.ACCEPTED and scored[0] > 0:
+                status = verdict.PARTIALLY_ACCEPTED
+            data = [{**item, "points": case.get("points", 0), "subtask": case.get("subtask")}
+                    for item in data for case in [cases.get(item.get("test_case"), {})]]
         return _event(submission_id, status, first_fail,
-                      max_cpu, max_real, max_mem, None, data, id_key)
+                      max_cpu, max_real, max_mem, None, data, id_key, scored or (None, None))
 
     # Case 3: anything else is a malformed response.
     return _event(submission_id, verdict.SYSTEM_ERROR,
                   None, 0, 0, 0, "Unexpected judge response", [], id_key)
 
 
-def _event(submission_id, status, result, cpu, real, mem, error_message, details, id_key="submissionId"):
+def _event(submission_id, status, result, cpu, real, mem, error_message, details, id_key="submissionId",
+           scored=(None, None)):
     return limit_event({
         id_key: submission_id,
         "status": status,
@@ -73,6 +81,8 @@ def _event(submission_id, status, result, cpu, real, mem, error_message, details
         "memory": mem,
         "error_message": error_message,
         "details": details,
+        "score": scored[0],
+        "maxScore": scored[1],
         # The worker (the pod, under Kubernetes) that judged it: an audit trail for a pod with a bad disk or sandbox.
         "judgedBy": config.Config.WORKER_ID,
     })
@@ -83,14 +93,20 @@ def system_error_event(submission_id, message, id_key="submissionId"):
     return _event(submission_id, verdict.SYSTEM_ERROR, None, 0, 0, 0, message, [], id_key)
 
 
-def bundle_case_count(bundle_dir):
-    """The bundle's test_case_number, from the `info` file the problem service wrote, or None when it cannot be read
-    (the count is a cross-check, not a precondition: without it only an empty result array is refused)."""
+def bundle_info(bundle_dir):
+    """The bundle's `info`, the file the problem service wrote, or {} when it cannot be read."""
     try:
         with open(os.path.join(bundle_dir, "info"), encoding="utf-8") as f:
-            count = json.load(f).get("test_case_number")
-    except (TypeError, OSError, ValueError, AttributeError):
-        return None
+            info = json.load(f)
+    except (TypeError, OSError, ValueError):
+        return {}
+    return info if isinstance(info, dict) else {}
+
+
+def bundle_case_count(info):
+    """The bundle's test_case_number, or None when info does not say (the count is a cross-check, not a precondition:
+    without it only an empty result array is refused)."""
+    count = info.get("test_case_number")
     return count if isinstance(count, int) and not isinstance(count, bool) and count > 0 else None
 
 
@@ -119,9 +135,11 @@ def process_event(event, config, on_started=None, on_case=None):
         inline = "test_case" in event
         log.info("Judging %s %s", "run" if inline else "submission", job_id)
         expected_count = len(event["test_case"]) if inline else None
+        info = {}
         if not inline:
             maybe_sweep()  # rate-limited; prunes stale cached bundles
-            expected_count = bundle_case_count(ensure_present(event["test_case_id"]))
+            info = bundle_info(ensure_present(event["test_case_id"]))
+            expected_count = bundle_case_count(info)
             if on_started is not None:
                 on_started()
         request = build_judge_request(event)
@@ -133,6 +151,7 @@ def process_event(event, config, on_started=None, on_case=None):
             config.JUDGE_SERVER_URLS, config.JUDGE_SERVER_TOKEN, request, timeout=timeout, on_case=report,
             on_failover=None if inline else on_started,
         )
-        return build_judged_event(job_id, judge_response, id_key=key, expected_count=expected_count)
+        return build_judged_event(job_id, judge_response, id_key=key, expected_count=expected_count,
+                                  cases=info.get("test_cases"))
     finally:
         submission_id_var.reset(token)
