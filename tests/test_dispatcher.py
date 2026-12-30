@@ -73,7 +73,7 @@ _PLAIN_EVENT = {
 # A checker problem's checker, under qduoj's four spj field names (submission-service sends all four or none).
 _SPJ = {
     "spj_version": "ab12",
-    "spj_config": {"exe_name": "spj-{spj_version}", "command": "{exe_path} {in_file_path} {user_out_file_path}",
+    "spj_config": {"exe_name": "spj-{spj_version}", "command": "{exe_path} {in_file_path} {user_out_file_path} {answer_file_path}",
                    "seccomp_rule": "c_cpp"},
     "spj_compile_config": {"env": [], "src_name": "spj-{spj_version}.cpp", "exe_name": "spj-{spj_version}",
                            "max_cpu_time": 10000, "max_real_time": 20000, "max_memory": 1073741824,
@@ -142,7 +142,7 @@ def test_build_judge_request_spj():
             request.spj.compile.max_memory_bytes) == (10000, 20000, 1073741824)
     assert request.spj.compile.compile_command.startswith("/usr/bin/g++ -DONLINE_JUDGE")
     assert request.spj.exe_name == "spj-{spj_version}"
-    assert request.spj.command == "{exe_path} {in_file_path} {user_out_file_path}"
+    assert request.spj.command == "{exe_path} {in_file_path} {user_out_file_path} {answer_file_path}"
     assert request.spj.seccomp_rule == "c_cpp"
 
 

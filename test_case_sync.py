@@ -36,14 +36,14 @@ def _is_checker_bundle(bundle_dir):
         return bool(json.load(f).get("spj"))
 
 
-def _share_inputs_with_the_checker(bundle_dir):
-    """Let the sandbox's checker read the inputs and nothing else, whatever the umask. The checker runs as spj and opens
-    argv[1] = <bundle_dir>/<n>.in itself, so the directory and each *.in go to group spj (0750, 0640). The expected
-    outputs and info stay the owner's (0600): root reads them in the sandbox, through DAC_OVERRIDE, and a submission
-    (code, not in group spj) reads none of the bundle. Bundles are flat files."""
+def _share_with_the_checker(bundle_dir):
+    """Let the sandbox's checker read the inputs and the expected outputs and nothing else, whatever the umask. The checker
+    runs as spj and opens argv[1] = <bundle_dir>/<n>.in and argv[3] = <bundle_dir>/<n>.out itself, so the directory and
+    those files go to group spj (0750, 0640). info stays the owner's (0600): root reads it in the sandbox, through
+    DAC_OVERRIDE, and a submission (a per-slot user, not in group spj) reads none of the bundle. Bundles are flat files."""
     for name in os.listdir(bundle_dir):
         path = os.path.join(bundle_dir, name)
-        if name.endswith(".in"):
+        if name.endswith((".in", ".out")):
             os.chown(path, -1, SPJ_GID)
             os.chmod(path, 0o640)
         else:
@@ -96,7 +96,7 @@ def ensure_present(test_case_id, cache_root=None, client=None, bucket=None):
         os.remove(tmp_zip)
         # A bundle without a checker keeps mkdtemp's 0700 directory: only root reads it in the sandbox.
         if _is_checker_bundle(tmp_dir):
-            _share_inputs_with_the_checker(tmp_dir)
+            _share_with_the_checker(tmp_dir)
         try:
             os.replace(tmp_dir, dest)  # atomic install
         except OSError as e:
