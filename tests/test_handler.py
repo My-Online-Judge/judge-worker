@@ -352,3 +352,70 @@ def test_without_a_listener_no_case_is_reported(monkeypatch):
     handler.process_event(event, _Cfg)
 
     assert handed == [None]
+
+
+# --- points and subtasks (the bundle's info carries them only when the problem has points) ---
+
+SCORED_INFO = {"test_case_number": 3, "test_cases": {
+    "1": {"input_name": "1.in", "points": 0},
+    "2": {"input_name": "2.in", "points": 40},
+    "3": {"input_name": "3.in", "points": 60, "subtask": 1},
+}}
+
+
+def _case(name, result, error=0):
+    return {"test_case": name, "error": error, "result": result, "cpu_time": 1, "real_time": 1, "memory": 1}
+
+
+def _judge_bundle(monkeypatch, tmp_path, info, response):
+    (tmp_path / "info").write_text(json.dumps(info))
+    monkeypatch.setattr(handler, "maybe_sweep", lambda: None)
+    monkeypatch.setattr(handler, "ensure_present", lambda tcid: str(tmp_path))
+    monkeypatch.setattr(handler, "dispatch_judge", lambda *a, **k: response)
+    return handler.process_event({"submissionId": "s", "test_case_id": "p__h", "src": "x", "language_config": {},
+                                  "max_cpu_time": 1, "max_memory": 1}, _Cfg)
+
+
+def test_some_points_is_partially_accepted_with_the_score(monkeypatch, tmp_path):
+    out = _judge_bundle(monkeypatch, tmp_path, SCORED_INFO,
+                        {"err": None, "data": [_case("1", 0), _case("2", 0), _case("3", 1)]})
+    assert (out["status"], out["score"], out["maxScore"]) == (verdict.PARTIALLY_ACCEPTED, 40, 100)
+    assert out["result"] == 1                                # the first failing test, as for any other verdict
+    assert [(d["points"], d["subtask"]) for d in out["details"]] == [(0, None), (40, None), (60, 1)]
+
+
+def test_every_point_is_accepted(monkeypatch, tmp_path):
+    out = _judge_bundle(monkeypatch, tmp_path, SCORED_INFO,
+                        {"err": None, "data": [_case("1", 0), _case("2", 0), _case("3", 0)]})
+    assert (out["status"], out["score"], out["maxScore"]) == (verdict.ACCEPTED, 100, 100)
+
+
+def test_every_point_with_a_failed_unscored_test_is_partially_accepted(monkeypatch, tmp_path):
+    out = _judge_bundle(monkeypatch, tmp_path, SCORED_INFO,
+                        {"err": None, "data": [_case("1", -1), _case("2", 0), _case("3", 0)]})
+    assert (out["status"], out["score"], out["maxScore"]) == (verdict.PARTIALLY_ACCEPTED, 100, 100)
+
+
+def test_no_points_keeps_the_first_failing_verdict(monkeypatch, tmp_path):
+    out = _judge_bundle(monkeypatch, tmp_path, SCORED_INFO,
+                        {"err": None, "data": [_case("1", 0), _case("2", 4), _case("3", -1)]})
+    assert (out["status"], out["score"], out["maxScore"]) == (verdict.RUNTIME_ERROR, 0, 100)
+
+
+@pytest.mark.parametrize("response,status", [
+    ({"err": None, "data": [_case("1", 0), _case("2", 0), _case("3", 5, error=1)]}, verdict.SYSTEM_ERROR),
+    ({"err": None, "data": [_case("1", 0)]}, verdict.SYSTEM_ERROR),
+    ({"err": "CompileError", "data": "line 3"}, verdict.COMPILE_ERROR),
+])
+def test_a_submission_that_was_not_judged_has_no_score(monkeypatch, tmp_path, response, status):
+    out = _judge_bundle(monkeypatch, tmp_path, SCORED_INFO, response)
+    assert (out["status"], out["score"], out["maxScore"]) == (status, None, None)
+
+
+def test_a_problem_without_points_is_judged_as_before(monkeypatch, tmp_path):
+    cases = [_case("1", 0), _case("2", -1)]
+    out = _judge_bundle(monkeypatch, tmp_path,
+                        {"test_case_number": 2, "test_cases": {"1": {"input_name": "1.in"}, "2": {"input_name": "2.in"}}},
+                        {"err": None, "data": cases})
+    assert (out["status"], out["score"], out["maxScore"]) == (verdict.WRONG_ANSWER, None, None)
+    assert out["details"] == cases

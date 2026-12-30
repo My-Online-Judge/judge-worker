@@ -65,6 +65,14 @@ Sandbox chưa có `JudgeStream` (UNIMPLEMENTED) thì worker gọi lại `Judge` 
 - OTEL_EXPORTER_OTLP_ENDPOINT (vd http://jaeger:4318) — bật tracing (OTLP/HTTP); không đặt thì tracing tắt hoàn toàn
 - OTEL_SERVICE_NAME (default judge-worker) — tên service trong Jaeger; `run-worker` đặt tên riêng của nó
 
+## Điểm và nhóm test (subtask)
+Đề có điểm thì `info` của bộ test có `points` (và `subtask` nếu test thuộc một nhóm) cho từng test; đề không có điểm thì
+không có hai khóa này và verdict như cũ. Test đứng riêng đúng thì được điểm của nó; các test cùng nhóm phải đúng hết mới
+được điểm. Đúng mọi test là ACCEPTED (0); có điểm mà còn test sai là PARTIALLY_ACCEPTED (8); 0 điểm thì là verdict của
+test sai đầu tiên. `submission.judged` mang thêm `score`, `maxScore` (null khi đề không có điểm, lỗi biên dịch hoặc
+SYSTEM_ERROR), và `points`, `subtask` trên từng phần tử của `details`. Deploy submission-service bản đọc được các field
+này trước worker.
+
 ## Làn Run (Run code design §8)
 Một record có `runId` + `test_case` (không có `test_case_id`) là một *run*: worker không đồng bộ bundle, không báo
 `submission.started` hay `submission.progress` (gọi `Judge` thường, không stream), gửi `test_case` thẳng cho sandbox và

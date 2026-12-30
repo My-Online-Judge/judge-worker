@@ -8,6 +8,7 @@ REAL_TIME_LIMIT_EXCEEDED = 2
 MEMORY_LIMIT_EXCEEDED = 3
 RUNTIME_ERROR = 4
 SYSTEM_ERROR = 5
+PARTIALLY_ACCEPTED = 8
 
 
 def incomplete_reason(details, expected_count=None):
@@ -43,6 +44,20 @@ def resolve_verdict(details, expected_count=None):
         if verdict_code == ACCEPTED and result != 0:
             verdict_code = result
     return verdict_code
+
+
+def score(details, cases):
+    """(points earned, points in all) of a judged bundle, or None when the problem has no points. cases is the
+    `test_cases` of the bundle's info. A test earns its own points; the tests of one subtask earn theirs only when every
+    one of them passes."""
+    max_score = sum(case.get("points", 0) for case in cases.values())
+    if not max_score:
+        return None
+    passed = {item.get("test_case") for item in details if item.get("result") == ACCEPTED}
+    failed_subtasks = {case["subtask"] for name, case in cases.items() if "subtask" in case and name not in passed}
+    earned = sum(case.get("points", 0) for name, case in cases.items()
+                 if name in passed and case.get("subtask") not in failed_subtasks)
+    return earned, max_score
 
 
 def compute_stats(details):

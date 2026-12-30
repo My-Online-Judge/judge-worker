@@ -57,3 +57,47 @@ def test_all_cases_present_and_passing_is_accepted():
 
 def test_a_case_without_a_result_does_not_count_as_a_pass():
     assert verdict.resolve_verdict([{"error": 0}], expected_count=1) == verdict.SYSTEM_ERROR
+
+
+# --- points and subtasks ---
+
+def _judged(**results):
+    return [{"test_case": name[1:], "error": 0, "result": result} for name, result in results.items()]
+
+
+SUBTASKS = {
+    "1": {"points": 0},
+    "2": {"points": 10, "subtask": 1}, "3": {"points": 20, "subtask": 1},
+    "4": {"points": 40, "subtask": 2}, "5": {"points": 30, "subtask": 2},
+}
+
+
+def test_a_test_outside_a_subtask_earns_its_own_points():
+    cases = {str(n): {"points": 20} for n in range(1, 6)}
+    assert verdict.score(_judged(t1=0, t2=-1, t3=0, t4=1, t5=0), cases) == (60, 100)
+
+
+def test_one_failed_test_loses_its_whole_subtask_and_no_other():
+    assert verdict.score(_judged(t1=0, t2=0, t3=0, t4=0, t5=-1), SUBTASKS) == (30, 100)
+
+
+def test_every_test_passing_earns_every_point():
+    assert verdict.score(_judged(t1=0, t2=0, t3=0, t4=0, t5=0), SUBTASKS) == (100, 100)
+
+
+def test_a_failed_test_without_points_costs_nothing():
+    assert verdict.score(_judged(t1=-1, t2=0, t3=0, t4=0, t5=0), SUBTASKS) == (100, 100)
+
+
+def test_a_failed_test_without_points_still_fails_its_subtask():
+    cases = {"1": {"points": 0, "subtask": 1}, "2": {"points": 50, "subtask": 1}, "3": {"points": 50}}
+    assert verdict.score(_judged(t1=-1, t2=0, t3=0), cases) == (50, 100)
+
+
+def test_a_test_the_sandbox_did_not_name_is_not_passed():
+    assert verdict.score(_judged(t2=0), SUBTASKS) == (0, 100)
+
+
+def test_a_bundle_without_points_has_no_score():
+    assert verdict.score(_judged(t1=0), {"1": {"input_name": "1.in"}}) is None
+    assert verdict.score(_judged(t1=0), {}) is None
